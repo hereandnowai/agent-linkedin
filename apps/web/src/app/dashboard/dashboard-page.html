@@ -1,0 +1,285 @@
+<main class="shell">
+  <section class="hero-panel">
+    <div class="hero-copy">
+      <p class="eyebrow">Autonomous Research Studio</p>
+      <h1>Deep research, article drafting, image generation, and LinkedIn scheduling in one loop.</h1>
+      <p class="lede">
+        This dashboard drives a LangChain + LangGraph + Deep Agents backend that researches the latest AI developments,
+        drafts a long-form LinkedIn article with Gemma via Ollama, generates a hero image with a local open-source image model,
+        and queues the publication autonomously.
+      </p>
+
+      @if (runtimeConfig(); as runtime) {
+        <div class="hero-meta">
+          <span>LLM: {{ runtime.ollamaModel }}</span>
+          <span>Ollama: {{ runtime.ollamaBaseUrl }}</span>
+          <span>Image API: {{ runtime.imageApiBaseUrl }}</span>
+        </div>
+      }
+    </div>
+
+    <div class="process-card">
+      <p class="card-label">Autonomous flow</p>
+      <ol>
+        <li>Scout current AI sources and validate the strongest signals.</li>
+        <li>Draft a publication-ready LinkedIn article and companion teaser post.</li>
+        <li>Render a hero image through a local Stable Diffusion-style API.</li>
+        <li>Publish now or queue the whole workflow for a scheduled LinkedIn release.</li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="status-strip">
+    @if (health(); as snapshot) {
+      <article class="status-card" [class.good]="healthTone(snapshot.ollama.reachable) === 'good'" [class.bad]="healthTone(snapshot.ollama.reachable) === 'bad'">
+        <p class="card-label">Ollama</p>
+        <strong>{{ snapshot.ollama.model }}</strong>
+        <span>{{ snapshot.ollama.reachable && snapshot.ollama.modelAvailable ? 'Ready' : snapshot.ollama.detail || 'Unavailable' }}</span>
+      </article>
+
+      <article class="status-card" [class.good]="healthTone(snapshot.imageGeneration.reachable) === 'good'" [class.bad]="healthTone(snapshot.imageGeneration.reachable) === 'bad'">
+        <p class="card-label">Image model</p>
+        <strong>{{ snapshot.imageGeneration.modelName || 'Configured at runtime' }}</strong>
+        <span>{{ snapshot.imageGeneration.reachable ? 'Ready' : snapshot.imageGeneration.detail || 'Unavailable' }}</span>
+      </article>
+
+      <article class="status-card" [class.good]="snapshot.linkedin.configured && snapshot.linkedin.sessionFilePresent" [class.bad]="!(snapshot.linkedin.configured && snapshot.linkedin.sessionFilePresent)">
+        <p class="card-label">LinkedIn session</p>
+        <strong>{{ snapshot.linkedin.headless ? 'Headless' : 'Visible browser' }}</strong>
+        <span>{{ snapshot.linkedin.configured ? (snapshot.linkedin.sessionFilePresent ? 'Credentials and session are present' : 'Credentials set, session still missing') : 'Credentials missing' }}</span>
+      </article>
+
+      <article class="status-card" [class.good]="snapshot.scheduler.pendingJobs > 0" [class.bad]="snapshot.scheduler.pendingJobs === 0">
+        <p class="card-label">Scheduler</p>
+        <strong>{{ snapshot.scheduler.pendingJobs }}</strong>
+        <span>{{ snapshot.scheduler.pendingJobs === 1 ? 'pending autonomous run' : 'pending autonomous runs' }}</span>
+      </article>
+    } @else {
+      <article class="status-card loading-card">
+        <p class="card-label">Health</p>
+        <strong>Loading</strong>
+        <span>Checking the agent service.</span>
+      </article>
+    }
+  </section>
+
+  <section class="workspace-grid">
+    <article class="surface compose-card">
+      <div class="surface-head">
+        <div>
+          <p class="card-label">Pipeline control</p>
+          <h2>Define what the agent should research and publish.</h2>
+        </div>
+        <button type="button" class="ghost-button" (click)="refreshAll()" [disabled]="loading() || mutating()">Refresh</button>
+      </div>
+
+      <form class="compose-form" [formGroup]="pipelineForm">
+        <label>
+          <span>Research focus</span>
+          <textarea formControlName="subjectFocus" rows="3"></textarea>
+        </label>
+
+        <div class="form-grid">
+          <label>
+            <span>Audience</span>
+            <input type="text" formControlName="audience" />
+          </label>
+
+          <label>
+            <span>Voice</span>
+            <input type="text" formControlName="voice" />
+          </label>
+
+          <label>
+            <span>Article length</span>
+            <select formControlName="articleLength">
+              @for (length of articleLengths; track length) {
+                <option [value]="length">{{ length }}</option>
+              }
+            </select>
+          </label>
+
+          <label>
+            <span>Research window in hours</span>
+            <input type="number" min="12" max="720" formControlName="researchWindowHours" />
+          </label>
+
+          <label>
+            <span>Image style</span>
+            <input type="text" formControlName="imageStyle" />
+          </label>
+
+          <label>
+            <span>Schedule for</span>
+            <input type="datetime-local" formControlName="scheduledFor" />
+          </label>
+        </div>
+
+        <div class="toggle-row">
+          <label class="toggle-pill">
+            <input type="checkbox" formControlName="includeImage" />
+            <span>Generate cover image</span>
+          </label>
+
+          <label class="toggle-pill">
+            <input type="checkbox" formControlName="publishOnLinkedIn" />
+            <span>Autopublish on LinkedIn</span>
+          </label>
+        </div>
+
+        <div class="action-row">
+          <button type="button" class="primary-button" (click)="runPipelineNow()" [disabled]="loading() || mutating()">
+            {{ mutating() ? 'Working...' : 'Run now' }}
+          </button>
+          <button type="button" class="secondary-button" (click)="schedulePipeline()" [disabled]="loading() || mutating()">
+            Queue autonomous run
+          </button>
+        </div>
+      </form>
+
+      @if (statusMessage()) {
+        <p class="status-banner" [class.success]="statusTone() === 'success'" [class.error]="statusTone() === 'error'">
+          {{ statusMessage() }}
+        </p>
+      }
+    </article>
+
+    <article class="surface overview-card">
+      <div class="surface-head">
+        <div>
+          <p class="card-label">Latest output</p>
+          <h2>What the backend most recently produced.</h2>
+        </div>
+      </div>
+
+      @if (latestRun(); as run) {
+        <div class="overview-stack">
+          <div class="pill" [class.good]="runTone(run.status) === 'good'" [class.warn]="runTone(run.status) === 'warn'" [class.bad]="runTone(run.status) === 'bad'" [class.idle]="runTone(run.status) === 'idle'">
+            {{ run.status }}
+          </div>
+          <h3>{{ run.request.subjectFocus }}</h3>
+          <p>Created {{ run.createdAt | date:'medium' }}</p>
+
+          @if (run.publishResult?.message) {
+            <p class="overview-note">{{ run.publishResult?.message }}</p>
+          }
+
+          <dl class="artifact-list">
+            <div>
+              <dt>Research brief</dt>
+              <dd>{{ run.researchReportPath || 'Not written yet' }}</dd>
+            </div>
+            <div>
+              <dt>Article draft</dt>
+              <dd>{{ run.articleDraftPath || 'Not written yet' }}</dd>
+            </div>
+            <div>
+              <dt>Markdown article</dt>
+              <dd>{{ run.articleMarkdownPath || 'Not written yet' }}</dd>
+            </div>
+            <div>
+              <dt>Hero image</dt>
+              <dd>{{ run.imagePath || 'Not generated' }}</dd>
+            </div>
+          </dl>
+
+          @if (run.error) {
+            <p class="status-banner error">{{ run.error }}</p>
+          }
+
+          @if (run.warnings.length > 0) {
+            <div class="warning-list">
+              @for (warning of run.warnings; track warning) {
+                <p>{{ warning }}</p>
+              }
+            </div>
+          }
+        </div>
+      } @else {
+        <p class="empty-state">No runs yet. Launch a run now or schedule one for later.</p>
+      }
+    </article>
+  </section>
+
+  <section class="workspace-grid lower-grid">
+    <article class="surface ledger-card">
+      <div class="surface-head">
+        <div>
+          <p class="card-label">Recent runs</p>
+          <h2>Pipeline execution history.</h2>
+        </div>
+      </div>
+
+      @if (runs().length > 0) {
+        <div class="ledger-list">
+          @for (run of runs(); track trackById($index, run)) {
+            <article class="ledger-item">
+              <div class="ledger-header">
+                <div>
+                  <p class="ledger-title">{{ run.request.subjectFocus }}</p>
+                  <p class="ledger-meta">{{ run.createdAt | date:'medium' }}</p>
+                </div>
+                <span class="pill" [class.good]="runTone(run.status) === 'good'" [class.warn]="runTone(run.status) === 'warn'" [class.bad]="runTone(run.status) === 'bad'" [class.idle]="runTone(run.status) === 'idle'">
+                  {{ run.status }}
+                </span>
+              </div>
+
+              <p class="ledger-subline">Image {{ run.request.includeImage ? 'enabled' : 'disabled' }}. Autopublish {{ run.request.publishOnLinkedIn ? 'enabled' : 'disabled' }}.</p>
+
+              @if (run.publishResult?.articleUrl) {
+                <a class="external-link" [href]="run.publishResult?.articleUrl" target="_blank" rel="noreferrer">Open published article</a>
+              }
+
+              @if (run.error) {
+                <p class="status-banner error">{{ run.error }}</p>
+              }
+            </article>
+          }
+        </div>
+      } @else {
+        <p class="empty-state">Run history will appear here once the backend starts processing requests.</p>
+      }
+    </article>
+
+    <article class="surface ledger-card">
+      <div class="surface-head">
+        <div>
+          <p class="card-label">Scheduled queue</p>
+          <h2>Autonomous jobs waiting to execute.</h2>
+        </div>
+      </div>
+
+      @if (schedules().length > 0) {
+        <div class="ledger-list">
+          @for (schedule of schedules(); track trackById($index, schedule)) {
+            <article class="ledger-item">
+              <div class="ledger-header">
+                <div>
+                  <p class="ledger-title">{{ schedule.request.subjectFocus }}</p>
+                  <p class="ledger-meta">{{ schedule.scheduledFor | date:'medium' }}</p>
+                </div>
+                <span class="pill" [class.good]="runTone(schedule.status) === 'good'" [class.warn]="runTone(schedule.status) === 'warn'" [class.bad]="runTone(schedule.status) === 'bad'" [class.idle]="runTone(schedule.status) === 'idle'">
+                  {{ schedule.status }}
+                </span>
+              </div>
+
+              <p class="ledger-subline">{{ schedule.request.publishOnLinkedIn ? 'Publishes to LinkedIn when triggered.' : 'Produces a draft without publishing.' }}</p>
+
+              <div class="ledger-actions">
+                <button type="button" class="ghost-button" (click)="runScheduleNow(schedule.id)" [disabled]="mutating()">
+                  Run now
+                </button>
+              </div>
+
+              @if (schedule.error) {
+                <p class="status-banner error">{{ schedule.error }}</p>
+              }
+            </article>
+          }
+        </div>
+      } @else {
+        <p class="empty-state">Scheduled runs will appear here once you queue the pipeline.</p>
+      }
+    </article>
+  </section>
+</main>

@@ -1,0 +1,13 @@
+{
+  "name": "agent-linkedin",
+  "private": true,
+  "scripts": {
+    "dev:agent": "npm --prefix apps/agent-service run dev",
+    "dev:web": "npm --prefix apps/web start",
+    "build:agent": "npm --prefix apps/agent-service run build",
+    "build:web": "npm --prefix apps/web run build",
+    "build": "npm run build:agent && npm run build:web",
+    "check:agent": "npm --prefix apps/agent-service run check",
+    "setup:browsers": "npm --prefix apps/agent-service exec playwright install chromium"
+  }
+}
